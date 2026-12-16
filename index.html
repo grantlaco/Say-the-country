@@ -133,19 +133,32 @@
   let rec = null, running = false, ended = false, seconds = 0, timer = null;
   let learnMode = false, tipTimer = null;
   let labelLayer = null, projectFn = null, tipNode = null;
+  let insetLabelLayer = null, insetProjFn = null, tipNodeInset = null;
   const coordOf = new Map();
 
   // Learn mode: tapping a country shows its name briefly. It doesn't count toward the score.
   // The label is drawn inside the map SVG, so it stays on its country when the page is pinch-zoomed.
-  function showTip(id) {
+  // Adds a name label at a country's position on one projection. Returns the element, or null if it has no position.
+  function placeLabel(layer, proj, id, cls, dy) {
     const c = coordOf.get(id);
-    if (!c || !projectFn || !labelLayer) return;
-    const [x, y] = projectFn(c);
+    if (!c || !layer || !proj) return null;
+    const [x, y] = proj(c);
+    return layer.append('text').attr('class', cls).attr('x', x).attr('y', y + dy)
+      .attr('text-anchor', 'middle').text(names.get(id));
+  }
+
+  function showTip(id) {
+    if (!projectFn || !labelLayer) return;
     if (tipNode) tipNode.remove();
-    tipNode = labelLayer.append('text').attr('class', 'maplabel tip')
-      .attr('x', x).attr('y', y - 9).attr('text-anchor', 'middle').text(names.get(id));
+    if (tipNodeInset) tipNodeInset.remove();
+    tipNode = placeLabel(labelLayer, projectFn, id, 'maplabel tip', -9);
+    tipNodeInset = placeLabel(insetLabelLayer, insetProjFn, id, 'maplabel tip', -9);
     clearTimeout(tipTimer);
-    tipTimer = setTimeout(() => { if (tipNode) tipNode.remove(); tipNode = null; }, 2000);
+    tipTimer = setTimeout(() => {
+      if (tipNode) tipNode.remove();
+      if (tipNodeInset) tipNodeInset.remove();
+      tipNode = tipNodeInset = null;
+    }, 2000);
   }
 
   function lev(a, b) {
@@ -299,6 +312,7 @@
       const [x, y] = projectFn(c);
       labelLayer.append('text').attr('class', 'maplabel').attr('x', x).attr('y', y - 7)
         .attr('text-anchor', 'middle').text(names.get(id));
+      placeLabel(insetLabelLayer, insetProjFn, id, 'maplabel', -7);
     }
   }
 
@@ -308,6 +322,7 @@
     found.clear(); missed.clear();
     for (const els of nodes.values()) els.forEach(el => el.classList.remove('found', 'missed', 'flash'));
     if (labelLayer) labelLayer.selectAll('*').remove();
+    if (insetLabelLayer) insetLabelLayer.selectAll('*').remove();
     $('time').textContent = '0:00';
     $('count').textContent = '0';
     $('msg').textContent = 'Press Start, then say a country name.';
@@ -363,6 +378,9 @@
     inset.append('rect').attr('x', IX).attr('y', IY).attr('width', IW).attr('height', IH)
       .attr('fill', '#0b0d12').attr('stroke', '#3a4150');
     draw(inset.append('g'), d3.geoPath(insetProj));
+    // Labels for the inset. They sit in the clipped group, so anything outside the box is hidden.
+    insetProjFn = insetProj;
+    insetLabelLayer = inset.append('g').attr('pointer-events', 'none');
     svg.append('text').attr('x', IX + 2).attr('y', IY - 6)
       .attr('fill', '#8a8f9c').attr('font-size', 11).text('Eastern Caribbean (zoomed)');
 
@@ -429,7 +447,11 @@
     learnMode = !learnMode;
     $('learn').textContent = 'Learn: ' + (learnMode ? 'on' : 'off');
     $('learn').classList.toggle('ghost', !learnMode);
-    if (!learnMode && tipNode) { tipNode.remove(); tipNode = null; }
+    if (!learnMode) {
+      if (tipNode) tipNode.remove();
+      if (tipNodeInset) tipNodeInset.remove();
+      tipNode = tipNodeInset = null;
+    }
   };
   // Learn-mode taps use pointer events instead of click, because mobile browsers can drop the click after a pinch.
   // A tap is one finger, barely moved, and quick. Any second finger cancels it.
