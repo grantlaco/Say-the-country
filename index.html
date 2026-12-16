@@ -22,10 +22,10 @@
   @keyframes pulse{50%{opacity:.25}}
   #map-wrap{padding:0 10px}
   svg{width:100%;height:auto;display:block;background:#0b0d12;border-radius:10px}
-  path.country{fill:var(--todo);stroke:#0b0d12;stroke-width:.4;transition:fill .4s}
-  path.country.found{fill:var(--found)}
-  path.country.missed{fill:var(--missed)}
-  path.country.flash{fill:#ffd166;transition:none}
+  .country{fill:var(--todo);stroke:#0b0d12;stroke-width:.4;transition:fill .4s}
+  .country.found{fill:var(--found)}
+  .country.missed{fill:var(--missed)}
+  .country.flash{fill:#ffd166;transition:none}
   path.other{fill:#1a1e26;stroke:#0b0d12;stroke-width:.4}
   #typed{padding:12px 18px 0}
   #typed input{width:100%;max-width:420px;padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--panel);color:var(--text);font-size:15px}
@@ -288,7 +288,12 @@
       .filter(f => f.properties && f.properties.name && f.id !== undefined);
     // Ashmore and Cartier shares Australia's code in the map data, so it is excluded from the quiz.
     const isQuiz = f => SOVEREIGN.has(Number(f.id)) && f.properties.name !== 'Ashmore and Cartier Is.';
-    countries = all.filter(isQuiz);
+    // Small states missing from the map data: shown as dots so they can still be named.
+    const EXTRA = [
+      {id: 798, properties: {name: 'Tuvalu'}, lonlat: [178.7, -8.5]},
+      {id: 383, properties: {name: 'Kosovo'}, lonlat: [20.9, 42.6]}
+    ];
+    countries = all.filter(isQuiz).concat(EXTRA);
 
     const svg = d3.select('#map').attr('viewBox', `0 0 ${W} ${H}`);
     const projection = d3.geoNaturalEarth1().fitExtent([[6, 6], [W - 6, H - 6]], {type: 'Sphere'});
@@ -308,6 +313,13 @@
         names.set(id, d.properties.name);
       });
     draw(svg.append('g'), path);
+    for (const f of EXTRA) {
+      const [x, y] = projection(f.lonlat);
+      const el = svg.append('circle').attr('cx', x).attr('cy', y).attr('r', 4)
+        .attr('class', 'country').node();
+      nodes.set(f.id, [el]);
+      names.set(f.id, f.properties.name);
+    }
 
     // Skinny inset in the lower-left corner: the Lesser Antilles and Trinidad and Tobago, which are too small to see on the main map.
     const IX = 10, IY = 300, IW = 120, IH = 190;
