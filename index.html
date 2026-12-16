@@ -296,7 +296,8 @@
     countries = all.filter(isQuiz).concat(EXTRA);
 
     const svg = d3.select('#map').attr('viewBox', `0 0 ${W} ${H}`);
-    const projection = d3.geoNaturalEarth1().fitExtent([[6, 6], [W - 6, H - 6]], {type: 'Sphere'});
+    // Rotated so the Pacific islands near the dateline (Samoa, Tonga) sit on the right edge instead of the left.
+    const projection = d3.geoNaturalEarth1().rotate([-15, 0]).fitExtent([[6, 6], [W - 6, H - 6]], {type: 'Sphere'});
     const path = d3.geoPath(projection);
     svg.append('path').attr('d', path({type: 'Sphere'})).attr('fill', '#11151c').attr('stroke', '#262c38');
 
@@ -316,7 +317,7 @@
     for (const f of EXTRA) names.set(f.id, f.properties.name);
 
     // Skinny inset in the lower-left corner: the Lesser Antilles and Trinidad and Tobago, which are too small to see on the main map.
-    const IX = 10, IY = 300, IW = 120, IH = 190;
+    const IX = 22, IY = 300, IW = 120, IH = 190;
     svg.append('clipPath').attr('id', 'inset-clip')
       .append('rect').attr('x', IX).attr('y', IY).attr('width', IW).attr('height', IH);
     const insetProj = d3.geoMercator().fitExtent(
@@ -334,8 +335,8 @@
     // Drawn last so they sit above the inset. Each dot joins its country's element list, so it lights up with the country.
     const DOTS = [
       // Oceania
-      [36, 134.5, -25.7], [554, 174.0, -41.0], [242, 178.0, -17.7], [296, 173.0, 1.4], [584, 171.2, 7.1],
-      [583, 158.2, 6.9], [520, 166.9, -0.5], [585, 134.5, 7.5], [598, 145.0, -6.3], [882, -172.1, -13.8],
+      [242, 178.0, -17.7], [296, 173.0, 1.4], [584, 171.2, 7.1],
+      [583, 158.2, 6.9], [520, 166.9, -0.5], [585, 134.5, 7.5], [882, -172.1, -13.8],
       [90, 160.2, -9.6], [776, -175.2, -21.1], [798, 178.7, -8.5], [548, 167.9, -15.4],
       // Caribbean
       [28, -61.8, 17.1], [44, -77.4, 24.7], [52, -59.5, 13.2], [192, -79.5, 21.5], [212, -61.4, 15.4],
