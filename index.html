@@ -418,6 +418,14 @@
         .attr('fill', 'transparent').attr('pointer-events', 'all').attr('data-id', id);
     }
 
+    // Invisible tap targets on the inlay, so the small islands there are easy to hit in Learn mode.
+    for (const [id, lon, lat] of DOTS) {
+      const [x, y] = insetProj([lon, lat]);
+      if (x < IX || x > IX + IW || y < IY || y > IY + IH) continue;
+      inset.append('circle').attr('cx', x).attr('cy', y).attr('r', 10)
+        .attr('fill', 'transparent').attr('pointer-events', 'all').attr('data-id', id);
+    }
+
     // Map positions for name labels: a country's centroid, or its dot if it has one.
     labelLayer = svg.append('g').attr('pointer-events', 'none');
     for (const f of countries) if (f.geometry) coordOf.set(Number(f.id), d3.geoCentroid(f));
