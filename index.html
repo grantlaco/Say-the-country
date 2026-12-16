@@ -90,6 +90,10 @@
     336: ['vatican','vatican city','holy see'],
     583: ['micronesia'],
     792: ['turkey','turkiye'],
+    28:  ['antigua','barbuda','antigua and barbuda'],
+    670: ['saint vincent','saint vincent and grenadines','st vincent','st vincent and the grenadines','saint vincent and the grenadines'],
+    798: ['tuvalu'],
+    383: ['kosovo'],
     624: ['guinea bissau'],
     643: ['russia']
   };
@@ -282,7 +286,9 @@
     const W = 960, H = 500;
     const all = topojson.feature(world, world.objects.countries).features
       .filter(f => f.properties && f.properties.name && f.id !== undefined);
-    countries = all.filter(f => SOVEREIGN.has(Number(f.id)));
+    // Ashmore and Cartier shares Australia's code in the map data, so it is excluded from the quiz.
+    const isQuiz = f => SOVEREIGN.has(Number(f.id)) && f.properties.name !== 'Ashmore and Cartier Is.';
+    countries = all.filter(isQuiz);
 
     const svg = d3.select('#map').attr('viewBox', `0 0 ${W} ${H}`);
     const projection = d3.geoNaturalEarth1().fitExtent([[6, 6], [W - 6, H - 6]], {type: 'Sphere'});
@@ -292,10 +298,10 @@
     // Non-sovereign shapes (territories, dependencies) are drawn dimmed for context and are not part of the quiz.
     // Each country can be drawn twice (main map and inset), so nodes maps an id to a list of elements.
     const draw = (g, p) => g.selectAll('path').data(all).join('path')
-      .attr('class', d => (SOVEREIGN.has(Number(d.id)) ? 'country' : 'other'))
+      .attr('class', d => (isQuiz(d) ? 'country' : 'other'))
       .attr('d', p)
       .each(function (d) {
-        if (!SOVEREIGN.has(Number(d.id))) return;
+        if (!isQuiz(d)) return;
         const id = Number(d.id);
         if (!nodes.has(id)) nodes.set(id, []);
         nodes.get(id).push(this);
