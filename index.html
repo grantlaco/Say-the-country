@@ -274,6 +274,17 @@
     if (!ended) $('msg').textContent = 'Paused.';
   }
 
+  // Reads the missed countries aloud, one after another. Runs from a button press (Give up), so browsers allow it.
+  function speakNames(list) {
+    if (!('speechSynthesis' in window) || !list.length) return;
+    speechSynthesis.cancel();
+    for (const n of list) {
+      const u = new SpeechSynthesisUtterance(n);
+      u.lang = 'en-US';
+      speechSynthesis.speak(u);
+    }
+  }
+
   function finish() {
     pause();
     ended = true;
@@ -286,6 +297,7 @@
       ? `All ${countries.length} countries. Nice.`
       : `Finished: ${found.size} of ${countries.length}. Missed ones are in red.`;
     renderList();
+    speakNames([...missed].map(id => names.get(id)).sort());
   }
 
   function reset() {
