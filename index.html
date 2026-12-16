@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Say the Country</title>
+<style>
+  :root{--bg:#0f1115;--panel:#181b22;--text:#e8e9ec;--muted:#8a8f9c;--todo:#2a2f3a;--found:#2fbf71;--missed:#e5484d;--accent:#4f8cff;--border:#2c313c}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:14px 18px;background:var(--panel);border-bottom:1px solid var(--border)}
+  h1{font-size:18px;margin:0}
+  .stats{display:flex;gap:18px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .stats b{color:var(--text)}
+  #controls{display:flex;gap:8px;flex-wrap:wrap}
+  button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:9px 14px;font-size:14px;cursor:pointer}
+  button.ghost{background:transparent;border:1px solid var(--border);color:var(--text)}
+  button:disabled{opacity:.45;cursor:default}
+  #status{display:flex;align-items:center;gap:10px;padding:10px 18px;min-height:44px;font-size:15px}
+  #dot{width:10px;height:10px;border-radius:50%;background:var(--muted);flex:none}
+  #dot.live{background:var(--missed);animation:pulse 1s infinite}
+  @keyframes pulse{50%{opacity:.25}}
+  #map-wrap{padding:0 10px}
+  svg{width:100%;height:auto;display:block;background:#0b0d12;border-radius:10px}
+  path.country{fill:var(--todo);stroke:#0b0d12;stroke-width:.4;transition:fill .4s}
+  path.country.found{fill:var(--found)}
+  path.country.missed{fill:var(--missed)}
+  path.country.flash{fill:#ffd166;transition:none}
+  path.other{fill:#1a1e26;stroke:#0b0d12;stroke-width:.4}
+  #typed{padding:12px 18px 0}
+  #typed input{width:100%;max-width:420px;padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--panel);color:var(--text);font-size:15px}
+  #list{padding:4px 18px 28px}
+  #list h3{font-size:13px;color:var(--muted);margin:14px 0 6px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+  .chip{display:inline-block;margin:3px;padding:3px 10px;border-radius:999px;font-size:13px}
+  .chip.ok{background:#1d4d33;color:#bff0d3}
+  .chip.no{background:#5a2226;color:#ffc9cc}
+</style>
+</head>
+<body>
+<header>
+  <h1>Say the Country</h1>
+  <div class="stats">
+    <span>Found <b id="count">0</b> / <b id="total">0</b></span>
+    <span>Time <b id="time">0:00</b></span>
+  </div>
+  <div id="controls">
+    <button id="toggle" disabled>Start</button>
+    <button id="giveup" class="ghost" disabled>Give up</button>
+    <button id="reset" class="ghost">Reset</button>
+  </div>
+</header>
+<div id="status"><span id="dot"></span><span id="msg">Loading map…</span></div>
+<div id="map-wrap"><svg id="map" role="img" aria-label="World map"></svg></div>
+<form id="typed"><input id="typein" placeholder="Or type a country and press Enter" autocomplete="off"></form>
+<section id="list"></section>
+
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  // Extra spoken names, keyed by ISO 3166-1 numeric code (as used by world-atlas).
+  const ALIASES = {
+    840: ['usa','us','u s','u s a','america','united states of america'],
+    826: ['uk','u k','britain','great britain'],
+    410: ['south korea','korea','republic of korea'],
+    408: ['north korea','dprk'],
+    158: ['taiwan'],
+    180: ['drc','dr congo','democratic republic of congo','congo kinshasa','zaire'],
+    178: ['congo','republic of congo','congo brazzaville'],
+    384: ['ivory coast','cote divoire'],
+    104: ['burma'],
+    203: ['czech republic','czechia'],
+    807: ['macedonia','north macedonia'],
+    626: ['east timor'],
+    748: ['swaziland','eswatini'],
+    275: ['palestine','state of palestine'],
+    364: ['iran'],
+    760: ['syria'],
+    704: ['vietnam','viet nam'],
+    834: ['tanzania'],
+    68:  ['bolivia'],
+    862: ['venezuela'],
+    418: ['laos'],
+    498: ['moldova'],
+    96:  ['brunei'],
+    132: ['cape verde','cabo verde'],
+    336: ['vatican','vatican city','holy see'],
+    583: ['micronesia'],
+    792: ['turkey','turkiye'],
+    624: ['guinea bissau'],
+    643: ['russia']
+  };
+
+  // Map-data abbreviations -> spoken forms ("Dem. Rep. Congo" -> "Democratic Republic Congo").
+  // Sovereign states by ISO 3166-1 numeric code: the 193 UN members plus Vatican, Palestine, Taiwan and Kosovo (borderline).
+  // Kosovo usually has no code in the map data, so it may not appear on the map.
+  const SOVEREIGN = new Set([
+    4,8,12,20,24,28,32,51,36,40,31,44,48,50,52,112,56,84,204,64,68,70,72,76,96,100,854,108,132,116,120,124,140,148,152,156,170,174,178,188,191,192,196,203,180,208,262,212,214,218,818,222,226,232,233,748,231,242,246,250,266,270,268,276,288,300,308,320,324,624,328,332,340,348,352,356,360,364,368,372,376,380,388,392,400,398,404,296,414,417,418,428,422,426,430,434,438,440,442,450,454,458,462,466,470,584,478,480,484,583,498,492,496,499,504,508,104,516,520,524,528,554,558,562,566,408,807,578,512,586,585,591,598,600,604,608,616,620,634,642,643,646,659,662,670,882,674,678,682,686,688,690,694,702,703,705,90,706,710,410,728,724,144,729,740,752,756,760,762,834,764,626,768,776,780,788,792,795,798,800,804,784,826,840,858,860,548,862,704,887,894,716,
+    336,275,158,383
+  ]);
+
+  const EXPAND = [[/\bRep\./g,'Republic'],[/\bDem\./g,'Democratic'],[/\bIs\./g,'Islands'],
+                  [/\bEq\./g,'Equatorial'],[/\bHerz\./g,'Herzegovina'],[/\bCent\./g,'Central'],
+                  [/\bS\. /g,'South '],[/\bN\. /g,'North '],[/\bW\. /g,'Western '],[/\bSt\. /g,'Saint ']];
+  const expand = s => EXPAND.reduce((t, [re, rep]) => t.replace(re, rep), s);
+
+  // Normalise for comparison: lowercase, no accents/punctuation, drop "the" and "of".
+  const norm = s => s
+    .replace(/['’]/g, '')
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .split(' ').filter(w => w && w !== 'the' && w !== 'of').join(' ');
+
+  let countries = [], names = new Map(), nodes = new Map(), lookup = new Map(), keys = [];
+  const found = new Set(), missed = new Set();
+  let rec = null, running = false, ended = false, seconds = 0, timer = null;
+
+  function lev(a, b) {
+    let prev = Array.from({length: b.length + 1}, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [i];
+      for (let j = 1; j <= b.length; j++) {
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      }
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+
+  // Tolerate small mis-recognitions on longer words only (short names are too easy to confuse).
+  function fuzzy(c) {
+    const maxD = c.length >= 10 ? 2 : 1;
+    let best, bestD = Infinity;
+    for (const [k, id] of keys) {
+      if (Math.abs(k.length - c.length) > maxD) continue;
+      const d = lev(c, k);
+      if (d <= maxD && d < bestD) { bestD = d; best = id; }
+    }
+    return best;
+  }
+
+  // Greedy left-to-right, longest phrase first, so "Democratic Republic of the Congo" doesn't also count as "Congo".
+  function matchIds(text) {
+    const t = norm(text).split(' ').filter(Boolean);
+    const out = [];
+    for (let i = 0; i < t.length;) {
+      let step = 0;
+      for (let len = Math.min(5, t.length - i); len >= 1; len--) {
+        const cand = t.slice(i, i + len).join(' ');
+        let id = lookup.get(cand);
+        if (id === undefined && cand.length >= 6) id = fuzzy(cand);
+        if (id !== undefined) { out.push(id); step = len; break; }
+      }
+      i += step || 1;
+    }
+    return out;
+  }
+
+  function commit(ids) {
+    const newly = [];
+    for (const id of ids) {
+      if (found.has(id) || missed.has(id)) continue;
+      found.add(id);
+      newly.push(names.get(id));
+      const els = nodes.get(id);
+      els.forEach(el => el.classList.add('found', 'flash'));
+      setTimeout(() => els.forEach(el => el.classList.remove('flash')), 600);
+    }
+    $('count').textContent = found.size;
+    renderList();
+    return newly;
+  }
+
+  function report(text, ids) {
+    if (ended || !lookup.size) return;
+    const newly = commit(ids);
+    if (newly.length) $('msg').textContent = '✓ ' + newly.join(', ');
+    else if (ids.length) $('msg').textContent = 'Already got that one.';
+    else if (text) $('msg').textContent = 'Heard "' + text + '" — no country match.';
+    if (found.size === countries.length) finish();
+  }
+
+  function renderList() {
+    const f = [...found].map(id => names.get(id)).sort();
+    const m = [...missed].map(id => names.get(id)).sort();
+    let html = `<h3>Found (${f.length})</h3><div>${f.map(n => `<span class="chip ok">${n}</span>`).join('')}</div>`;
+    if (m.length) html += `<h3>Missed (${m.length})</h3><div>${m.map(n => `<span class="chip no">${n}</span>`).join('')}</div>`;
+    $('list').innerHTML = html;
+  }
+
+  function fmt(s) { return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+
+  function setUI() {
+    $('toggle').textContent = running ? 'Pause' : (seconds || found.size ? 'Resume' : 'Start');
+    $('toggle').disabled = ended || !lookup.size;
+    $('giveup').disabled = ended || !(seconds || found.size || running);
+    $('dot').classList.toggle('live', running);
+  }
+
+  function makeRec() {
+    const r = new SR();
+    r.continuous = true;
+    r.interimResults = true;
+    r.lang = 'en-US';
+    r.onresult = e => {
+      let interim = '', final = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const res = e.results[i];
+        if (res.isFinal) final += res[0].transcript + ' ';
+        else interim += res[0].transcript;
+      }
+      // Only final results score, so a half-heard word can't claim a country.
+      if (final.trim()) report(final.trim(), matchIds(final));
+      else if (interim && !ended) $('msg').textContent = 'Hearing: ' + interim;
+    };
+    r.onend = () => { if (running) { try { r.start(); } catch (_) {} } };
+    r.onerror = e => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        pause();
+        $('msg').textContent = 'Microphone blocked. Allow mic access for this page, or type below.';
+      }
+    };
+    return r;
+  }
+
+  function start() {
+    if (ended) return;
+    running = true;
+    clearInterval(timer);
+    timer = setInterval(() => { seconds++; $('time').textContent = fmt(seconds); }, 1000);
+    setUI();
+    if (SR) {
+      if (!rec) rec = makeRec();
+      try { rec.start(); } catch (_) {}
+      $('msg').textContent = 'Listening… say a country name.';
+    } else {
+      $('msg').textContent = 'Voice not supported in this browser. Type a country below.';
+    }
+  }
+
+  function pause() {
+    running = false;
+    clearInterval(timer);
+    if (rec) { try { rec.stop(); } catch (_) {} }
+    setUI();
+    if (!ended) $('msg').textContent = 'Paused.';
+  }
+
+  function finish() {
+    pause();
+    ended = true;
+    for (const [id, els] of nodes) {
+      if (!found.has(id)) { missed.add(id); els.forEach(el => el.classList.add('missed')); }
+    }
+    $('toggle').disabled = true;
+    $('giveup').disabled = true;
+    $('msg').textContent = found.size === countries.length
+      ? `All ${countries.length} countries. Nice.`
+      : `Finished: ${found.size} of ${countries.length}. Missed ones are in red.`;
+    renderList();
+  }
+
+  function reset() {
+    pause();
+    ended = false; seconds = 0;
+    found.clear(); missed.clear();
+    for (const els of nodes.values()) els.forEach(el => el.classList.remove('found', 'missed', 'flash'));
+    $('time').textContent = '0:00';
+    $('count').textContent = '0';
+    $('msg').textContent = 'Press Start, then say a country name.';
+    setUI();
+    renderList();
+  }
+
+  function init(world) {
+    const W = 960, H = 500;
+    const all = topojson.feature(world, world.objects.countries).features
+      .filter(f => f.properties && f.properties.name && f.id !== undefined);
+    countries = all.filter(f => SOVEREIGN.has(Number(f.id)));
+
+    const svg = d3.select('#map').attr('viewBox', `0 0 ${W} ${H}`);
+    const projection = d3.geoNaturalEarth1().fitExtent([[6, 6], [W - 6, H - 6]], {type: 'Sphere'});
+    const path = d3.geoPath(projection);
+    svg.append('path').attr('d', path({type: 'Sphere'})).attr('fill', '#11151c').attr('stroke', '#262c38');
+
+    // Non-sovereign shapes (territories, dependencies) are drawn dimmed for context and are not part of the quiz.
+    // Each country can be drawn twice (main map and inset), so nodes maps an id to a list of elements.
+    const draw = (g, p) => g.selectAll('path').data(all).join('path')
+      .attr('class', d => (SOVEREIGN.has(Number(d.id)) ? 'country' : 'other'))
+      .attr('d', p)
+      .each(function (d) {
+        if (!SOVEREIGN.has(Number(d.id))) return;
+        const id = Number(d.id);
+        if (!nodes.has(id)) nodes.set(id, []);
+        nodes.get(id).push(this);
+        names.set(id, d.properties.name);
+      });
+    draw(svg.append('g'), path);
+
+    // Skinny inset in the lower-left corner: the Lesser Antilles and Trinidad and Tobago, which are too small to see on the main map.
+    const IX = 10, IY = 300, IW = 120, IH = 190;
+    svg.append('clipPath').attr('id', 'inset-clip')
+      .append('rect').attr('x', IX).attr('y', IY).attr('width', IW).attr('height', IH);
+    const insetProj = d3.geoMercator().fitExtent(
+      [[IX + 4, IY + 4], [IX + IW - 4, IY + IH - 4]],
+      {type: 'MultiPoint', coordinates: [[-62.9, 9.8], [-59.2, 17.7]]}
+    );
+    const inset = svg.append('g').attr('clip-path', 'url(#inset-clip)');
+    inset.append('rect').attr('x', IX).attr('y', IY).attr('width', IW).attr('height', IH)
+      .attr('fill', '#0b0d12').attr('stroke', '#3a4150');
+    draw(inset.append('g'), d3.geoPath(insetProj));
+    svg.append('text').attr('x', IX + 2).attr('y', IY - 6)
+      .attr('fill', '#8a8f9c').attr('font-size', 11).text('Eastern Caribbean (zoomed)');
+
+    for (const f of countries) {
+      const id = Number(f.id);
+      for (const n of [expand(f.properties.name), ...(ALIASES[id] || [])]) {
+        const k = norm(n);
+        if (k && !lookup.has(k)) lookup.set(k, id);
+      }
+    }
+    keys = [...lookup];
+
+    $('total').textContent = countries.length;
+    $('msg').textContent = SR
+      ? 'Press Start, then say a country name.'
+      : 'Voice needs Chrome, Edge or Safari. You can still type country names below.';
+    setUI();
+  }
+
+  $('toggle').onclick = () => (running ? pause() : start());
+  $('giveup').onclick = () => finish();
+  $('reset').onclick = reset;
+  $('typed').onsubmit = e => {
+    e.preventDefault();
+    const v = $('typein').value.trim();
+    if (!v) return;
+    report(v, matchIds(v));
+    $('typein').value = '';
+  };
+
+  fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json')
+    .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(init)
+    .catch(err => { $('msg').textContent = 'Could not load map data (' + err.message + '). Check your connection.'; });
+})();
+</script>
+</body>
+</html>
