@@ -21,7 +21,7 @@
   #dot.live{background:var(--missed);animation:pulse 1s infinite}
   @keyframes pulse{50%{opacity:.25}}
   #map-wrap{padding:0 10px}
-  svg{width:100%;height:auto;display:block;background:#0b0d12;border-radius:10px}
+  svg{width:100%;height:auto;display:block;background:#0b0d12;border-radius:10px;touch-action:manipulation}
   .country{fill:var(--todo);stroke:#0b0d12;stroke-width:.4;transition:fill .4s}
   .country.found{fill:var(--found)}
   .country.missed{fill:var(--missed)}
@@ -409,9 +409,28 @@
     $('learn').classList.toggle('ghost', !learnMode);
     if (!learnMode) $('tip').classList.remove('show');
   };
-  $('map').addEventListener('click', e => {
-    if (!learnMode) return;
-    const el = e.target.closest('[data-id]');
+  // Learn-mode taps use pointer events instead of click, because mobile browsers can drop the click after a pinch.
+  // A tap is one finger, barely moved, and quick. Any second finger cancels it.
+  const mapEl = $('map');
+  const pointers = new Map();
+  let tap = null;
+  mapEl.addEventListener('pointerdown', e => {
+    pointers.set(e.pointerId, true);
+    tap = pointers.size > 1 ? null : {x: e.clientX, y: e.clientY, t: Date.now()};
+  });
+  mapEl.addEventListener('pointermove', e => {
+    if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 10) tap = null;
+  });
+  mapEl.addEventListener('pointercancel', e => {
+    pointers.delete(e.pointerId);
+    tap = null;
+  });
+  mapEl.addEventListener('pointerup', e => {
+    pointers.delete(e.pointerId);
+    const isTap = tap && pointers.size === 0 && Date.now() - tap.t < 500;
+    if (pointers.size === 0) tap = null;
+    if (!learnMode || !isTap) return;
+    const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-id]');
     if (!el) return;
     const name = names.get(Number(el.getAttribute('data-id')));
     if (name) showTip(name, e.clientX, e.clientY);
