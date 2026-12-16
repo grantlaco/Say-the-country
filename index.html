@@ -132,18 +132,20 @@
   const found = new Set(), missed = new Set();
   let rec = null, running = false, ended = false, seconds = 0, timer = null;
   let learnMode = false, tipTimer = null;
-  let labelLayer = null, projectFn = null;
+  let labelLayer = null, projectFn = null, tipNode = null;
   const coordOf = new Map();
 
   // Learn mode: tapping a country shows its name briefly. It doesn't count toward the score.
-  function showTip(text, x, y) {
-    const tip = $('tip');
-    tip.textContent = text;
-    tip.style.left = x + 'px';
-    tip.style.top = y + 'px';
-    tip.classList.add('show');
+  // The label is drawn inside the map SVG, so it stays on its country when the page is pinch-zoomed.
+  function showTip(id) {
+    const c = coordOf.get(id);
+    if (!c || !projectFn || !labelLayer) return;
+    const [x, y] = projectFn(c);
+    if (tipNode) tipNode.remove();
+    tipNode = labelLayer.append('text').attr('class', 'maplabel tip')
+      .attr('x', x).attr('y', y - 9).attr('text-anchor', 'middle').text(names.get(id));
     clearTimeout(tipTimer);
-    tipTimer = setTimeout(() => tip.classList.remove('show'), 2000);
+    tipTimer = setTimeout(() => { if (tipNode) tipNode.remove(); tipNode = null; }, 2000);
   }
 
   function lev(a, b) {
@@ -427,7 +429,7 @@
     learnMode = !learnMode;
     $('learn').textContent = 'Learn: ' + (learnMode ? 'on' : 'off');
     $('learn').classList.toggle('ghost', !learnMode);
-    if (!learnMode) $('tip').classList.remove('show');
+    if (!learnMode && tipNode) { tipNode.remove(); tipNode = null; }
   };
   // Learn-mode taps use pointer events instead of click, because mobile browsers can drop the click after a pinch.
   // A tap is one finger, barely moved, and quick. Any second finger cancels it.
@@ -451,7 +453,7 @@
     const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-id]');
     if (!el) return;
     const name = names.get(Number(el.getAttribute('data-id')));
-    if (name) showTip(name, e.clientX, e.clientY);
+    if (name) showTip(Number(el.getAttribute('data-id')));
   });
   $('typed').onsubmit = e => {
     e.preventDefault();
