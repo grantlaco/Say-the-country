@@ -431,25 +431,23 @@
   };
   // Learn-mode taps use pointer events instead of click, because mobile browsers can drop the click after a pinch.
   // A tap is one finger, barely moved, and quick. Any second finger cancels it.
+  // Tracks only the primary pointer (first finger). Any other pointer that goes down marks it as a pinch.
+  // No pointer counting, so a lost pointerup or pointercancel can't leave stale state behind.
   const mapEl = $('map');
-  const pointers = new Map();
   let tap = null;
   mapEl.addEventListener('pointerdown', e => {
-    pointers.set(e.pointerId, true);
-    tap = pointers.size > 1 ? null : {x: e.clientX, y: e.clientY, t: Date.now()};
+    if (!e.isPrimary) { if (tap) tap.multi = true; return; }
+    tap = {id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now(), multi: false};
   });
   mapEl.addEventListener('pointermove', e => {
-    if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 10) tap = null;
+    if (tap && e.pointerId === tap.id && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 10) tap = null;
   });
-  mapEl.addEventListener('pointercancel', e => {
-    pointers.delete(e.pointerId);
-    tap = null;
-  });
+  mapEl.addEventListener('pointercancel', () => { tap = null; });
   mapEl.addEventListener('pointerup', e => {
-    pointers.delete(e.pointerId);
-    const isTap = tap && pointers.size === 0 && Date.now() - tap.t < 500;
-    if (pointers.size === 0) tap = null;
-    if (!learnMode || !isTap) return;
+    if (!tap || e.pointerId !== tap.id) return;
+    const ok = !tap.multi && Date.now() - tap.t < 600;
+    tap = null;
+    if (!learnMode || !ok) return;
     const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-id]');
     if (!el) return;
     const name = names.get(Number(el.getAttribute('data-id')));
