@@ -36,6 +36,7 @@
   .chip.no{background:#5a2226;color:#ffc9cc}
   #tip{position:fixed;pointer-events:none;transform:translate(-50%,-160%);background:rgba(10,12,16,.92);color:#fff;padding:6px 12px;border-radius:8px;font-size:16px;white-space:nowrap;opacity:0;transition:opacity .25s;z-index:10}
   #tip.show{opacity:1}
+  .maplabel{fill:#fff;font-size:10px;font-weight:600;paint-order:stroke;stroke:#0b0d12;stroke-width:3px}
 </style>
 </head>
 <body>
@@ -131,6 +132,8 @@
   const found = new Set(), missed = new Set();
   let rec = null, running = false, ended = false, seconds = 0, timer = null;
   let learnMode = false, tipTimer = null;
+  let labelLayer = null, projectFn = null;
+  const coordOf = new Map();
 
   // Learn mode: tapping a country shows its name briefly. It doesn't count toward the score.
   function showTip(text, x, y) {
@@ -169,7 +172,8 @@
 
   // Greedy left-to-right, longest phrase first, so "Democratic Republic of the Congo" doesn't also count as "Congo".
   function matchIds(text) {
-    const t = norm(text).split(' ').filter(Boolean);
+    // "St" is read as "Saint" so "st Lucia" matches "Saint Lucia".
+    const t = norm(text.replace(/\bst\b\.?/gi, 'saint')).split(' ').filter(Boolean);
     const out = [];
     for (let i = 0; i < t.length;) {
       let step = 0;
@@ -274,17 +278,6 @@
     if (!ended) $('msg').textContent = 'Paused.';
   }
 
-  // Reads the missed countries aloud, one after another. Runs from a button press (Give up), so browsers allow it.
-  function speakNames(list) {
-    if (!('speechSynthesis' in window) || !list.length) return;
-    speechSynthesis.cancel();
-    for (const n of list) {
-      const u = new SpeechSynthesisUtterance(n);
-      u.lang = 'en-US';
-      speechSynthesis.speak(u);
-    }
-  }
-
   function finish() {
     pause();
     ended = true;
@@ -297,7 +290,14 @@
       ? `All ${countries.length} countries. Nice.`
       : `Finished: ${found.size} of ${countries.length}. Missed ones are in red.`;
     renderList();
-    speakNames([...missed].map(id => names.get(id)).sort());
+    // Write the missed countries' names on the map. They stay until Reset.
+    for (const id of missed) {
+      const c = coordOf.get(id);
+      if (!c || !labelLayer) continue;
+      const [x, y] = projectFn(c);
+      labelLayer.append('text').attr('class', 'maplabel').attr('x', x).attr('y', y - 7)
+        .attr('text-anchor', 'middle').text(names.get(id));
+    }
   }
 
   function reset() {
@@ -305,6 +305,7 @@
     ended = false; seconds = 0;
     found.clear(); missed.clear();
     for (const els of nodes.values()) els.forEach(el => el.classList.remove('found', 'missed', 'flash'));
+    if (labelLayer) labelLayer.selectAll('*').remove();
     $('time').textContent = '0:00';
     $('count').textContent = '0';
     $('msg').textContent = 'Press Start, then say a country name.';
@@ -329,6 +330,7 @@
     // Rotated so the Pacific islands near the dateline (Samoa, Tonga) sit on the right edge instead of the left.
     const projection = d3.geoNaturalEarth1().rotate([-15, 0]).fitExtent([[6, 6], [W - 6, H - 6]], {type: 'Sphere'});
     const path = d3.geoPath(projection);
+    projectFn = projection;
     svg.append('path').attr('d', path({type: 'Sphere'})).attr('fill', '#11151c').attr('stroke', '#262c38');
 
     // Non-sovereign shapes (territories, dependencies) are drawn dimmed for context and are not part of the quiz.
@@ -395,6 +397,12 @@
       svg.append('circle').attr('cx', x).attr('cy', y).attr('r', 10)
         .attr('fill', 'transparent').attr('pointer-events', 'all').attr('data-id', id);
     }
+
+    // Map positions for name labels: a country's centroid, or its dot if it has one.
+    labelLayer = svg.append('g').attr('pointer-events', 'none');
+    for (const f of countries) if (f.geometry) coordOf.set(Number(f.id), d3.geoCentroid(f));
+    for (const f of EXTRA) coordOf.set(f.id, f.lonlat);
+    for (const [id, lon, lat] of DOTS) coordOf.set(id, [lon, lat]);
 
     for (const f of countries) {
       const id = Number(f.id);
