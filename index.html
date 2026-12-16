@@ -34,6 +34,8 @@
   .chip{display:inline-block;margin:3px;padding:3px 10px;border-radius:999px;font-size:13px}
   .chip.ok{background:#1d4d33;color:#bff0d3}
   .chip.no{background:#5a2226;color:#ffc9cc}
+  #tip{position:fixed;pointer-events:none;transform:translate(-50%,-160%);background:rgba(10,12,16,.92);color:#fff;padding:6px 12px;border-radius:8px;font-size:16px;white-space:nowrap;opacity:0;transition:opacity .25s;z-index:10}
+  #tip.show{opacity:1}
 </style>
 </head>
 <body>
@@ -47,12 +49,14 @@
     <button id="toggle" disabled>Start</button>
     <button id="giveup" class="ghost" disabled>Give up</button>
     <button id="reset" class="ghost">Reset</button>
+    <button id="learn" class="ghost">Learn: off</button>
   </div>
 </header>
 <div id="status"><span id="dot"></span><span id="msg">Loading map…</span></div>
 <div id="map-wrap"><svg id="map" role="img" aria-label="World map"></svg></div>
 <form id="typed"><input id="typein" placeholder="Or type a country and press Enter" autocomplete="off"></form>
 <section id="list"></section>
+<div id="tip"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
 <script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
@@ -124,6 +128,18 @@
   let countries = [], names = new Map(), nodes = new Map(), lookup = new Map(), keys = [];
   const found = new Set(), missed = new Set();
   let rec = null, running = false, ended = false, seconds = 0, timer = null;
+  let learnMode = false, tipTimer = null;
+
+  // Learn mode: tapping a country shows its name briefly. It doesn't count toward the score.
+  function showTip(text, x, y) {
+    const tip = $('tip');
+    tip.textContent = text;
+    tip.style.left = x + 'px';
+    tip.style.top = y + 'px';
+    tip.classList.add('show');
+    clearTimeout(tipTimer);
+    tipTimer = setTimeout(() => tip.classList.remove('show'), 2000);
+  }
 
   function lev(a, b) {
     let prev = Array.from({length: b.length + 1}, (_, j) => j);
@@ -311,6 +327,7 @@
         const id = Number(d.id);
         if (!nodes.has(id)) nodes.set(id, []);
         nodes.get(id).push(this);
+        this.setAttribute('data-id', id);
         names.set(id, d.properties.name);
       });
     draw(svg.append('g'), path);
@@ -359,6 +376,7 @@
         .attr('class', 'country').node();
       if (!nodes.has(id)) nodes.set(id, []);
       nodes.get(id).push(el);
+      el.setAttribute('data-id', id);
     }
 
     for (const f of countries) {
@@ -380,6 +398,19 @@
   $('toggle').onclick = () => (running ? pause() : start());
   $('giveup').onclick = () => finish();
   $('reset').onclick = reset;
+  $('learn').onclick = () => {
+    learnMode = !learnMode;
+    $('learn').textContent = 'Learn: ' + (learnMode ? 'on' : 'off');
+    $('learn').classList.toggle('ghost', !learnMode);
+    if (!learnMode) $('tip').classList.remove('show');
+  };
+  $('map').addEventListener('click', e => {
+    if (!learnMode) return;
+    const el = e.target.closest('[data-id]');
+    if (!el) return;
+    const name = names.get(Number(el.getAttribute('data-id')));
+    if (name) showTip(name, e.clientX, e.clientY);
+  });
   $('typed').onsubmit = e => {
     e.preventDefault();
     const v = $('typein').value.trim();
