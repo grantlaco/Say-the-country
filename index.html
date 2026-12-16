@@ -317,7 +317,7 @@
     for (const f of EXTRA) names.set(f.id, f.properties.name);
 
     // Skinny inset in the lower-left corner: the Lesser Antilles and Trinidad and Tobago, which are too small to see on the main map.
-    const IX = 22, IY = 300, IW = 120, IH = 190;
+    const IX = 40, IY = 270, IW = 120, IH = 190;
     svg.append('clipPath').attr('id', 'inset-clip')
       .append('rect').attr('x', IX).attr('y', IY).attr('width', IW).attr('height', IH);
     const insetProj = d3.geoMercator().fitExtent(
